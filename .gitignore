@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Environment variables (passwords & secrets)
+.env
+backend/.env
+frontend/.env
+
+# Build output
+dist/
+build/
+
+# Logs & OS files
+*.log
+.DS_Store

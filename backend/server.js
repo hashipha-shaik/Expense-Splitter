@@ -161,6 +161,99 @@ app.get('/api/groups/:groupId/expenses', async (req, res) => {
   }
 });
 
+// --- SETTLE-UP / BALANCES ROUTE ---
+
+// Get net balances and simplified settle-up instructions for a group
+app.get('/api/groups/:groupId/balances', async (req, res) => {
+  const { groupId } = req.params;
+
+  try {
+    // 1. Get all users so we can show names instead of just IDs
+    const [users] = await db.query('SELECT id, name FROM users');
+    const userNames = {};
+    users.forEach(u => {
+      userNames[u.id] = u.name;
+    });
+
+    // 2. Get all expenses in this group (who PAID)
+    const [expenses] = await db.query(
+      'SELECT id, paid_by, amount_paise FROM expenses WHERE group_id = ?',
+      [groupId]
+    );
+
+    // 3. Get all splits for those expenses (who OWES)
+    const [splits] = await db.query(
+      `SELECT s.user_id, s.amount_paise
+       FROM splits s
+       JOIN expenses e ON s.expense_id = e.id
+       WHERE e.group_id = ?`,
+      [groupId]
+    );
+
+    // 4. Calculate each person's net balance (paid - owed) in paise
+    const balanceMap = {};
+
+    expenses.forEach(exp => {
+      balanceMap[exp.paid_by] = (balanceMap[exp.paid_by] || 0) + exp.amount_paise;
+    });
+
+    splits.forEach(sp => {
+      balanceMap[sp.user_id] = (balanceMap[sp.user_id] || 0) - sp.amount_paise;
+    });
+
+    // 5. Format balances and separate into debtors (owe money) and creditors (receive money)
+    const balances = [];
+    const debtors = [];
+    const creditors = [];
+
+    for (const [userId, paise] of Object.entries(balanceMap)) {
+      const name = userNames[userId] || `User ${userId}`;
+      balances.push({
+        user_id: Number(userId),
+        name,
+        net_paise: paise,
+        net_rupees: (paise / 100).toFixed(2)
+      });
+
+      if (paise < 0) {
+        debtors.push({ user_id: Number(userId), name, amount: -paise });
+      } else if (paise > 0) {
+        creditors.push({ user_id: Number(userId), name, amount: paise });
+      }
+    }
+
+    // 6. Match debtors to creditors to create settle-up transactions
+    const settlements = [];
+    let i = 0; // debtor pointer
+    let j = 0; // creditor pointer
+
+    while (i < debtors.length && j < creditors.length) {
+      const payAmount = Math.min(debtors[i].amount, creditors[j].amount);
+
+      settlements.push({
+        from: debtors[i].name,
+        to: creditors[j].name,
+        amount_paise: payAmount,
+        amount_rupees: (payAmount / 100).toFixed(2)
+      });
+
+      debtors[i].amount -= payAmount;
+      creditors[j].amount -= payAmount;
+
+      if (debtors[i].amount === 0) i++;
+      if (creditors[j].amount === 0) j++;
+    }
+
+    res.json({
+      group_id: Number(groupId),
+      balances,
+      settlements
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

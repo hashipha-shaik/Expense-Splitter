@@ -95,6 +95,72 @@ app.get('/api/groups', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// --- EXPENSES & SPLITS ROUTES ---
+
+// 1. Add a new expense and split it equally (POST /api/expenses)
+app.post('/api/expenses', async (req, res) => {
+  const { group_id, paid_by, description, amount_rupees, split_between } = req.body;
+  // split_between is an array of user IDs, e.g. [1, 2, 3]
+
+  if (!group_id || !paid_by || !description || !amount_rupees || !Array.isArray(split_between) || split_between.length === 0) {
+    return res.status(400).json({ error: 'All fields are required, and split_between must be a non-empty array of user IDs' });
+  }
+
+  // Convert rupees to integer paise to avoid decimal rounding errors
+  const totalPaise = Math.round(amount_rupees * 100);
+  const count = split_between.length;
+  const baseShare = Math.floor(totalPaise / count);
+  const remainder = totalPaise % count;
+
+  try {
+    // 1. Insert the main expense
+    const [expenseResult] = await db.query(
+      'INSERT INTO expenses (group_id, paid_by, description, amount_paise) VALUES (?, ?, ?, ?)',
+      [group_id, paid_by, description, totalPaise]
+    );
+    const expenseId = expenseResult.insertId;
+
+    // 2. Calculate and insert each person's split
+    const splits = [];
+    for (let i = 0; i < count; i++) {
+      // Give the leftover remainder paise (if any) one by one to the first few users
+      const share = baseShare + (i < remainder ? 1 : 0);
+      await db.query(
+        'INSERT INTO splits (expense_id, user_id, amount_paise) VALUES (?, ?, ?)',
+        [expenseId, split_between[i], share]
+      );
+      splits.push({ user_id: split_between[i], amount_paise: share });
+    }
+
+    res.status(201).json({
+      id: expenseId,
+      group_id,
+      paid_by,
+      description,
+      amount_paise: totalPaise,
+      splits
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Get all expenses for a group (GET /api/groups/:groupId/expenses)
+app.get('/api/groups/:groupId/expenses', async (req, res) => {
+  const { groupId } = req.params;
+
+  try {
+    const [expenses] = await db.query(
+      'SELECT * FROM expenses WHERE group_id = ? ORDER BY created_at DESC',
+      [groupId]
+    );
+    res.json(expenses);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

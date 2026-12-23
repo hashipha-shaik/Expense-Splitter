@@ -26,6 +26,75 @@ app.get('/test-db', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+// --- USERS ROUTES ---
+
+// 1. Create a new user (POST /api/users)
+app.post('/api/users', async (req, res) => {
+  const { name, email } = req.body;
+
+  if (!name || !email) {
+    return res.status(400).json({ error: 'Name and email are required' });
+  }
+
+  try {
+    const [result] = await db.query(
+      'INSERT INTO users (name, email) VALUES (?, ?)',
+      [name, email]
+    );
+    res.status(201).json({
+      id: result.insertId,
+      name,
+      email
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 2. Get all users (GET /api/users)
+app.get('/api/users', async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT * FROM users');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- GROUPS ROUTES ---
+
+// 3. Create a new group (POST /api/groups)
+app.post('/api/groups', async (req, res) => {
+  const { name, created_by } = req.body;
+
+  if (!name || !created_by) {
+    return res.status(400).json({ error: 'Group name and created_by (user id) are required' });
+  }
+
+  try {
+    const [result] = await db.query(
+      'INSERT INTO groups_table (name, created_by) VALUES (?, ?)',
+      [name, created_by]
+    );
+    res.status(201).json({
+      id: result.insertId,
+      name,
+      created_by
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// 4. Get all groups (GET /api/groups)
+app.get('/api/groups', async (req, res) => {
+  try {
+    const [rows] = await db.query('SELECT * FROM groups_table');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });

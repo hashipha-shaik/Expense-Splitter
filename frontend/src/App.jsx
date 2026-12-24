@@ -1,122 +1,157 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState, useEffect } from 'react';
+
+const API_URL = 'http://localhost:5000';
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [users, setUsers] = useState([]);
+  const [groups, setGroups] = useState([]);
+
+  // Form inputs for new user
+  const [userName, setUserName] = useState('');
+  const [userEmail, setUserEmail] = useState('');
+
+  // Form inputs for new group
+  const [groupName, setGroupName] = useState('');
+  const [createdBy, setCreatedBy] = useState('');
+
+  const [message, setMessage] = useState('');
+
+  // 1. Fetch users and groups when the page first loads
+  const fetchData = async () => {
+    try {
+      const [usersRes, groupsRes] = await Promise.all([
+        fetch(`${API_URL}/api/users`),
+        fetch(`${API_URL}/api/groups`)
+      ]);
+      const usersData = await usersRes.json();
+      const groupsData = await groupsRes.json();
+      setUsers(usersData);
+      setGroups(groupsData);
+
+      // Default the "Created by" dropdown to the first user if not set yet
+      if (usersData.length > 0 && !createdBy) {
+        setCreatedBy(usersData[0].id);
+      }
+    } catch (err) {
+      setMessage('Could not connect to backend. Is server.js running?');
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+  }, []);
+
+  // 2. Add a new user
+  const handleAddUser = async (e) => {
+    e.preventDefault();
+    setMessage('');
+
+    const res = await fetch(`${API_URL}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: userName, email: userEmail })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      setMessage(`Error: ${data.error}`);
+      return;
+    }
+
+    setUserName('');
+    setUserEmail('');
+    setMessage(`Added user: ${data.name}`);
+    fetchData(); // Refresh the list from MySQL
+  };
+
+  // 3. Add a new group
+  const handleAddGroup = async (e) => {
+    e.preventDefault();
+    setMessage('');
+
+    const res = await fetch(`${API_URL}/api/groups`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: groupName, created_by: Number(createdBy) })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      setMessage(`Error: ${data.error}`);
+      return;
+    }
+
+    setGroupName('');
+    setMessage(`Created group: ${data.name}`);
+    fetchData(); // Refresh the list from MySQL
+  };
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
+    <div style={{ maxWidth: '700px', margin: '40px auto', fontFamily: 'sans-serif', padding: '0 16px' }}>
+      <h1>Expense Splitter</h1>
+      {message && <p style={{ color: '#2563eb', fontWeight: 'bold' }}>{message}</p>}
+
+      {/* USERS SECTION */}
+      <section style={{ marginBottom: '32px' }}>
+        <h2>Users</h2>
+        <ul>
+          {users.map((u) => (
+            <li key={u.id}>
+              <strong>{u.name}</strong> ({u.email}) — ID: {u.id}
+            </li>
+          ))}
+        </ul>
+
+        <form onSubmit={handleAddUser} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            placeholder="Name"
+            value={userName}
+            onChange={(e) => setUserName(e.target.value)}
+            required
+          />
+          <input
+            type="email"
+            placeholder="Email"
+            value={userEmail}
+            onChange={(e) => setUserEmail(e.target.value)}
+            required
+          />
+          <button type="submit">Add User</button>
+        </form>
       </section>
 
-      <div className="ticks"></div>
+      {/* GROUPS SECTION */}
+      <section>
+        <h2>Groups</h2>
+        <ul>
+          {groups.map((g) => (
+            <li key={g.id}>
+              <strong>{g.name}</strong> (Created by User ID: {g.created_by})
+            </li>
+          ))}
+        </ul>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
+        <form onSubmit={handleAddGroup} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            placeholder="Group name"
+            value={groupName}
+            onChange={(e) => setGroupName(e.target.value)}
+            required
+          />
+          <select value={createdBy} onChange={(e) => setCreatedBy(e.target.value)} required>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+          <button type="submit">Create Group</button>
+        </form>
       </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+    </div>
+  );
 }
 
-export default App
+export default App;

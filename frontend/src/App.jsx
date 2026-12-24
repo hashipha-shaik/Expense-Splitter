@@ -7,6 +7,8 @@ function App() {
   const [groups, setGroups] = useState([]);
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [expenses, setExpenses] = useState([]);
+  const [balances, setBalances] = useState([]);
+  const [settlements, setSettlements] = useState([]);
 
   // Form inputs for new user
   const [userName, setUserName] = useState('');
@@ -54,15 +56,22 @@ function App() {
     }
   };
 
-  // 2. Fetch expenses whenever the selected group changes
-  const fetchExpenses = async (groupId) => {
+  // 2. Fetch expenses AND balances/settlements whenever the selected group changes
+  const fetchGroupDetails = async (groupId) => {
     if (!groupId) return;
     try {
-      const res = await fetch(`${API_URL}/api/groups/${groupId}/expenses`);
-      const data = await res.json();
-      setExpenses(data);
+      const [expRes, balRes] = await Promise.all([
+        fetch(`${API_URL}/api/groups/${groupId}/expenses`),
+        fetch(`${API_URL}/api/groups/${groupId}/balances`)
+      ]);
+      const expData = await expRes.json();
+      const balData = await balRes.json();
+
+      setExpenses(expData);
+      setBalances(balData.balances || []);
+      setSettlements(balData.settlements || []);
     } catch (err) {
-      setMessage('Could not load expenses.');
+      setMessage('Could not load group details.');
     }
   };
 
@@ -71,7 +80,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    fetchExpenses(selectedGroupId);
+    fetchGroupDetails(selectedGroupId);
   }, [selectedGroupId]);
 
   // Toggle a user checkbox in splitBetween
@@ -161,7 +170,7 @@ function App() {
     setAmountRupees('');
     setSplitBetween([]);
     setMessage(`Added expense: ${data.description} (₹${(data.amount_paise / 100).toFixed(2)})`);
-    fetchExpenses(selectedGroupId);
+    fetchGroupDetails(selectedGroupId); // Refreshes expenses, balances, and settlements!
   };
 
   return (
@@ -230,7 +239,7 @@ function App() {
       </section>
 
       {/* EXPENSES SECTION */}
-      <section>
+      <section style={{ marginBottom: '28px', paddingBottom: '16px', borderBottom: '1px solid #ddd' }}>
         <h2>Expenses</h2>
 
         <div style={{ marginBottom: '16px' }}>
@@ -309,6 +318,48 @@ function App() {
             {expenses.map((exp) => (
               <li key={exp.id}>
                 <strong>{exp.description}</strong> — ₹{(exp.amount_paise / 100).toFixed(2)} (paid by {getUserName(exp.paid_by)})
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {/* BALANCES & SETTLE-UP SECTION */}
+      <section>
+        <h2>Balances & Settle-Up</h2>
+
+        <h3>Net Balances</h3>
+        {balances.length === 0 ? (
+          <p>No balances yet for this group.</p>
+        ) : (
+          <ul>
+            {balances.map((b) => {
+              const color =
+                b.net_paise > 0 ? '#16a34a' : b.net_paise < 0 ? '#dc2626' : '#52525b';
+              const statusText =
+                b.net_paise > 0
+                  ? `gets back ₹${b.net_rupees}`
+                  : b.net_paise < 0
+                    ? `owes ₹${(Math.abs(b.net_paise) / 100).toFixed(2)}`
+                    : 'is settled up';
+
+              return (
+                <li key={b.user_id} style={{ color, marginBottom: '4px' }}>
+                  <strong>{b.name}</strong>: {statusText}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <h3>Who Pays Whom</h3>
+        {settlements.length === 0 ? (
+          <p>Everyone is all settled up!</p>
+        ) : (
+          <ul>
+            {settlements.map((s, idx) => (
+              <li key={idx} style={{ marginBottom: '6px' }}>
+                <strong>{s.from}</strong> pays <strong>{s.to}</strong> — <strong>₹{s.amount_rupees}</strong>
               </li>
             ))}
           </ul>

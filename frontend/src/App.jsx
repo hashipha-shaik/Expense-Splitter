@@ -5,6 +5,8 @@ const API_URL = 'http://localhost:5000';
 function App() {
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [expenses, setExpenses] = useState([]);
 
   // Form inputs for new user
   const [userName, setUserName] = useState('');
@@ -14,9 +16,21 @@ function App() {
   const [groupName, setGroupName] = useState('');
   const [createdBy, setCreatedBy] = useState('');
 
+  // Form inputs for new expense
+  const [description, setDescription] = useState('');
+  const [amountRupees, setAmountRupees] = useState('');
+  const [paidBy, setPaidBy] = useState('');
+  const [splitBetween, setSplitBetween] = useState([]);
+
   const [message, setMessage] = useState('');
 
-  // 1. Fetch users and groups when the page first loads
+  // Helper: turn user ID into user name for display
+  const getUserName = (id) => {
+    const user = users.find((u) => u.id === Number(id));
+    return user ? user.name : `User ${id}`;
+  };
+
+  // 1. Fetch users and groups when the page loads
   const fetchData = async () => {
     try {
       const [usersRes, groupsRes] = await Promise.all([
@@ -28,12 +42,27 @@ function App() {
       setUsers(usersData);
       setGroups(groupsData);
 
-      // Default the "Created by" dropdown to the first user if not set yet
-      if (usersData.length > 0 && !createdBy) {
-        setCreatedBy(usersData[0].id);
+      if (usersData.length > 0) {
+        if (!createdBy) setCreatedBy(usersData[0].id);
+        if (!paidBy) setPaidBy(usersData[0].id);
+      }
+      if (groupsData.length > 0 && !selectedGroupId) {
+        setSelectedGroupId(groupsData[0].id);
       }
     } catch (err) {
       setMessage('Could not connect to backend. Is server.js running?');
+    }
+  };
+
+  // 2. Fetch expenses whenever the selected group changes
+  const fetchExpenses = async (groupId) => {
+    if (!groupId) return;
+    try {
+      const res = await fetch(`${API_URL}/api/groups/${groupId}/expenses`);
+      const data = await res.json();
+      setExpenses(data);
+    } catch (err) {
+      setMessage('Could not load expenses.');
     }
   };
 
@@ -41,7 +70,20 @@ function App() {
     fetchData();
   }, []);
 
-  // 2. Add a new user
+  useEffect(() => {
+    fetchExpenses(selectedGroupId);
+  }, [selectedGroupId]);
+
+  // Toggle a user checkbox in splitBetween
+  const handleToggleSplitUser = (userId) => {
+    setSplitBetween((prev) =>
+      prev.includes(userId)
+        ? prev.filter((id) => id !== userId)
+        : [...prev, userId]
+    );
+  };
+
+  // Add a new user
   const handleAddUser = async (e) => {
     e.preventDefault();
     setMessage('');
@@ -61,10 +103,10 @@ function App() {
     setUserName('');
     setUserEmail('');
     setMessage(`Added user: ${data.name}`);
-    fetchData(); // Refresh the list from MySQL
+    fetchData();
   };
 
-  // 3. Add a new group
+  // Add a new group
   const handleAddGroup = async (e) => {
     e.preventDefault();
     setMessage('');
@@ -83,16 +125,52 @@ function App() {
 
     setGroupName('');
     setMessage(`Created group: ${data.name}`);
-    fetchData(); // Refresh the list from MySQL
+    await fetchData();
+    setSelectedGroupId(data.id);
+  };
+
+  // Add a new expense
+  const handleAddExpense = async (e) => {
+    e.preventDefault();
+    setMessage('');
+
+    if (splitBetween.length === 0) {
+      setMessage('Error: Please select at least one person to split the expense.');
+      return;
+    }
+
+    const res = await fetch(`${API_URL}/api/expenses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        group_id: Number(selectedGroupId),
+        paid_by: Number(paidBy),
+        description,
+        amount_rupees: Number(amountRupees),
+        split_between: splitBetween
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      setMessage(`Error: ${data.error}`);
+      return;
+    }
+
+    setDescription('');
+    setAmountRupees('');
+    setSplitBetween([]);
+    setMessage(`Added expense: ${data.description} (₹${(data.amount_paise / 100).toFixed(2)})`);
+    fetchExpenses(selectedGroupId);
   };
 
   return (
-    <div style={{ maxWidth: '700px', margin: '40px auto', fontFamily: 'sans-serif', padding: '0 16px' }}>
+    <div style={{ maxWidth: '750px', margin: '40px auto', fontFamily: 'sans-serif', padding: '0 16px' }}>
       <h1>Expense Splitter</h1>
       {message && <p style={{ color: '#2563eb', fontWeight: 'bold' }}>{message}</p>}
 
       {/* USERS SECTION */}
-      <section style={{ marginBottom: '32px' }}>
+      <section style={{ marginBottom: '28px', paddingBottom: '16px', borderBottom: '1px solid #ddd' }}>
         <h2>Users</h2>
         <ul>
           {users.map((u) => (
@@ -122,12 +200,12 @@ function App() {
       </section>
 
       {/* GROUPS SECTION */}
-      <section>
+      <section style={{ marginBottom: '28px', paddingBottom: '16px', borderBottom: '1px solid #ddd' }}>
         <h2>Groups</h2>
         <ul>
           {groups.map((g) => (
             <li key={g.id}>
-              <strong>{g.name}</strong> (Created by User ID: {g.created_by})
+              <strong>{g.name}</strong> (Created by {getUserName(g.created_by)})
             </li>
           ))}
         </ul>
@@ -149,6 +227,92 @@ function App() {
           </select>
           <button type="submit">Create Group</button>
         </form>
+      </section>
+
+      {/* EXPENSES SECTION */}
+      <section>
+        <h2>Expenses</h2>
+
+        <div style={{ marginBottom: '16px' }}>
+          <label>
+            <strong>Select Group: </strong>
+            <select
+              value={selectedGroupId}
+              onChange={(e) => setSelectedGroupId(e.target.value)}
+            >
+              {groups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {/* Add Expense Form */}
+        <form
+          onSubmit={handleAddExpense}
+          style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '20px', maxWidth: '420px' }}
+        >
+          <input
+            type="text"
+            placeholder="Description (e.g., Cab, Dinner)"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            required
+          />
+          <input
+            type="number"
+            step="0.01"
+            min="0.01"
+            placeholder="Amount in ₹"
+            value={amountRupees}
+            onChange={(e) => setAmountRupees(e.target.value)}
+            required
+          />
+          <label>
+            Paid by:{' '}
+            <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} required>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div>
+            <strong>Split between:</strong>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '4px' }}>
+              {users.map((u) => (
+                <label key={u.id}>
+                  <input
+                    type="checkbox"
+                    checked={splitBetween.includes(u.id)}
+                    onChange={() => handleToggleSplitUser(u.id)}
+                  />{' '}
+                  {u.name}
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <button type="submit">Add Expense</button>
+        </form>
+
+        {/* Expense List */}
+        <h3>Group Expenses</h3>
+        {expenses.length === 0 ? (
+          <p>No expenses recorded for this group yet.</p>
+        ) : (
+          <ul>
+            {expenses.map((exp) => (
+              <li key={exp.id}>
+                <strong>{exp.description}</strong> — ₹{(exp.amount_paise / 100).toFixed(2)} (paid by {getUserName(exp.paid_by)})
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
